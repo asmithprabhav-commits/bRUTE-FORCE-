@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+    <title>Security Login Lab</title>
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <style>
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+
+            margin: 0;
+
+            font-family: Arial, sans-serif;
+
+            background: #0f172a;
+
+            color: white;
+
+            min-height: 100vh;
+
+            display: flex;
+
+            justify-content: center;
+
+            align-items: center;
+
+        }
+
+
+        .login-box {
+
+            width: 400px;
+
+            background: #1e293b;
+
+            padding: 40px;
+
+            border-radius: 15px;
+
+            box-shadow:
+                0 20px 50px
+                rgba(0, 0, 0, 0.4);
+
+        }
+
+
+        h1 {
+
+            text-align: center;
+
+            margin-bottom: 10px;
+
+        }
+
+
+        .subtitle {
+
+            text-align: center;
+
+            color: #94a3b8;
+
+            margin-bottom: 30px;
+
+        }
+
+
+        label {
+
+            display: block;
+
+            margin-bottom: 8px;
+
+        }
+
+
+        input {
+
+            width: 100%;
+
+            padding: 13px;
+
+            margin-bottom: 20px;
+
+            border: none;
+
+            border-radius: 7px;
+
+            background: #334155;
+
+            color: white;
+
+            font-size: 16px;
+
+        }
+
+
+        input:focus {
+
+            outline: 2px solid #3b82f6;
+
+        }
+
+
+        button {
+
+            width: 100%;
+
+            padding: 13px;
+
+            border: none;
+
+            border-radius: 7px;
+
+            background: #2563eb;
+
+            color: white;
+
+            font-size: 16px;
+
+            cursor: pointer;
+
+        }
+
+
+        button:hover {
+
+            background: #1d4ed8;
+
+        }
+
+
+        #result {
+
+            margin-top: 25px;
+
+            padding: 15px;
+
+            border-radius: 8px;
+
+            background: #0f172a;
+
+            display: none;
+
+            line-height: 1.8;
+
+        }
+
+
+        .danger {
+
+            color: #ef4444;
+
+            font-weight: bold;
+
+        }
+
+
+        .safe {
+
+            color: #22c55e;
+
+            font-weight: bold;
+
+        }
+
+
+        .dashboard-link {
+
+            display: block;
+
+            text-align: center;
+
+            margin-top: 20px;
+
+            color: #60a5fa;
+
+            text-decoration: none;
+
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+
+<div class="login-box">
+
+    <h1>🔐 Security Login Lab</h1>
+
+    <p class="subtitle">
+
+        Brute-force detection testing
+
+    </p>
+
+
+    <form id="loginForm">
+
+
+        <label>
+
+            Username
+
+        </label>
+
+
+        <input
+
+            type="text"
+
+            id="username"
+
+            name="username"
+
+            placeholder="Enter username"
+
+            required
+
+        >
+
+
+        <label>
+
+            Password
+
+        </label>
+
+
+        <input
+
+            type="password"
+
+            id="password"
+
+            placeholder="Enter password"
+
+            required
+
+        >
+
+
+        <button type="submit">
+
+            Login
+
+        </button>
+
+
+    </form>
+
+
+    <div id="result"></div>
+
+
+    <a
+
+        href="/"
+
+        class="dashboard-link">
+
+        🛡️ Open Security Dashboard
+
+    </a>
+
+
+</div>
+
+
+
+<script>
+
+
+const form = document.getElementById(
+    "loginForm"
+);
+
+
+const result = document.getElementById(
+    "result"
+);
+
+
+form.addEventListener(
+    "submit",
+    async function(event) {
+
+        event.preventDefault();
+
+
+        const username =
+            document.getElementById(
+                "username"
+            ).value;
+
+
+        const formData =
+            new FormData();
+
+
+        formData.append(
+            "username",
+            username
+        );
+
+
+        try {
+
+            const response =
+                await fetch(
+                    "/login",
+                    {
+                        method: "POST",
+                        body: formData
+                    }
+                );
+
+
+            const data =
+                await response.json();
+
+
+            result.style.display =
+                "block";
+
+
+            if (
+                data.bruteforce_detected
+            ) {
+
+                result.innerHTML = `
+
+                    <span class="danger">
+
+                    🚨 BRUTE FORCE DETECTED
+
+                    </span>
+
+                    <br>
+
+                    IP Address:
+                    ${data.ip_address}
+
+                    <br>
+
+                    Failed Attempts:
+                    ${data.failed_attempts}
+
+                    <br>
+
+                    Risk Level:
+                    HIGH
+
+                `;
+
+            } else {
+
+                result.innerHTML = `
+
+                    <span class="safe">
+
+                    Login attempt recorded
+
+                    </span>
+
+                    <br>
+
+                    IP Address:
+                    ${data.ip_address}
+
+                    <br>
+
+                    Failed Attempts:
+                    ${data.failed_attempts}
+
+                    <br>
+
+                    Brute Force:
+                    No
+
+                `;
+
+            }
+
+        }
+
+        catch (error) {
+
+            result.style.display =
+                "block";
+
+            result.innerHTML =
+                "❌ Server error.";
+
+        }
+
+    }
+
+);
+
+</script>
+
+
+</body>
+
+</html>
