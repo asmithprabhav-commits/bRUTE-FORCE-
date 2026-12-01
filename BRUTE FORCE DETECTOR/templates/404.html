@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Page not found · Brute Force Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+{% set active = '' %}
+{% include "_navbar.html" %}
+
+<main class="page">
+    <div class="auth-wrap">
+        <div class="card" style="text-align:center">
+            <h2>404 · Page not found</h2>
+            <p class="sub">The page you are looking for doesn't exist.</p>
+            <a href="/" class="btn btn-inline">Back to home</a>
+        </div>
+    </div>
+</main>
+
+</body>
+</html>

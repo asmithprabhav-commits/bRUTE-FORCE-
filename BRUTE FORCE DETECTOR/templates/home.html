@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Brute Force Detector</title>
+    <meta name="description" content="Detect and block brute-force login attacks in real time.">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home">
+
+{% set active = 'home' %}
+{% include "_navbar.html" %}
+
+<header class="hero hero-center">
+    <div class="hero-inner">
+        <h1>Detect and stop brute-force login attacks</h1>
+        <div class="hero-actions">
+            <a href="/login" class="btn btn-inline">Try the Login Lab</a>
+        </div>
+    </div>
+</header>
+
+<div class="footer">Brute Force Detector · Educational security project</div>
+
+</body>
+</html>

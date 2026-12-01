@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Admin sign-in · Brute Force Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+{% set active = 'dashboard' %}
+{% include "_navbar.html" %}
+
+<main class="page">
+    <div class="auth-wrap">
+        <div class="card">
+            <h2 class="form-title">Admin Panel</h2>
+
+            {% if error %}
+            <div class="result warn" style="margin:0 0 18px"><div class="result-title" style="margin:0">{{ error }}</div></div>
+            {% endif %}
+
+            <form method="post" action="/admin/login">
+                <input type="hidden" name="next" value="{{ next }}">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" autocomplete="username" required autofocus>
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" autocomplete="current-password" required>
+                <button type="submit" class="btn">Sign in</button>
+            </form>
+        </div>
+    </div>
+</main>
+
+</body>
+</html>

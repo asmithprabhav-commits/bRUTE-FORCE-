@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Demo Guide · Brute Force Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+{% set active = 'guide' %}
+{% include "_navbar.html" %}
+
+<main class="page narrow">
+    <div class="page-header">
+        <div>
+            <h1>Demo Guide</h1>
+            <p>Test accounts and steps to see the detector in action</p>
+        </div>
+    </div>
+
+    <section class="card">
+        <h2>Test accounts for the Login Lab</h2>
+        <p class="sub">These accounts exist only for testing.</p>
+        <table class="creds">
+            <thead><tr><th>Username</th><th>Password</th></tr></thead>
+            <tbody>
+            {% for user, pw in demo_users.items() %}
+                <tr><td class="mono">{{ user }}</td><td class="mono">{{ pw }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <p class="hint-left">Admin Panel credentials are printed in the terminal when the app starts.</p>
+    </section>
+
+    <section class="card" style="margin-top:20px">
+        <h2>Steps</h2>
+        <ol class="steps">
+            <li>Open <a href="/dashboard" class="link">Admin Panel</a> from the menu and sign in.</li>
+            <li>In another tab, open the <a href="/login" class="link">Login Lab</a> and sign in with a test account. It appears as <b>SUCCESS</b>.</li>
+            <li>Now enter a wrong password several times in a row.</li>
+            <li>The Login Lab starts refusing access, and the Admin Panel shows a <b>HIGH alert</b> and the blocked IP.</li>
+            <li>Click <b>Unblock</b> in the Admin Panel to restore access.</li>
+        </ol>
+    </section>
+
+    <div class="footer">Brute Force Detector · Educational security project</div>
+</main>
+
+</body>
+</html>

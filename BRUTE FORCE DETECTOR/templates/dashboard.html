@@ -1,552 +1,229 @@
 <!DOCTYPE html>
-
-<html>
-
+<html lang="en">
 <head>
-
-    <title>Brute Force Monitoring</title>
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1"
-    >
-
-    <meta
-        http-equiv="refresh"
-        content="3"
-    >
-
-
-    <style>
-
-        * {
-            box-sizing: border-box;
-        }
-
-
-        body {
-
-            margin: 0;
-
-            font-family: Arial, sans-serif;
-
-            background: #020101;
-
-            color: rgb(65, 152, 52);
-
-            padding: 30px;
-
-        }
-
-
-        .container {
-
-            max-width: 1200px;
-
-            margin: auto;
-
-        }
-
-
-        h1 {
-
-            text-align: center;
-
-            font-size: 36px;
-
-            margin-bottom: 10px;
-
-        }
-
-
-        .status {
-
-            text-align: center;
-
-            color: #394eef;
-
-            margin-bottom: 35px;
-
-        }
-
-
-        .cards {
-
-            display: grid;
-
-            grid-template-columns:
-                repeat(
-                    auto-fit,
-                    minmax(200px, 1fr)
-                );
-
-            gap: 20px;
-
-        }
-
-
-        .card {
-
-            background: #020101;
-
-            padding: 25px;
-
-            border-radius: 12px;
-
-            text-align: center;
-
-        }
-
-
-        .card h3 {
-
-            color: #94a3b8;
-
-        }
-
-
-        .number {
-
-            font-size: 40px;
-
-            font-weight: bold;
-
-        }
-
-
-        .section {
-
-            margin-top: 40px;
-
-        }
-
-
-        table {
-
-            width: 100%;
-
-            border-collapse: collapse;
-
-            background: #020101;
-
-            border-radius: 10px;
-
-            overflow: hidden;
-
-        }
-
-
-        th {
-
-            background: #334155;
-
-            padding: 15px;
-
-            text-align: left;
-
-        }
-
-
-        td {
-
-            padding: 14px;
-
-            border-bottom:
-                1px solid #334155;
-
-        }
-
-
-        .high {
-
-            color: #ef4444;
-
-            font-weight: bold;
-
-        }
-
-
-        .failed {
-
-            color: #f97316;
-
-        }
-
-
-        .success {
-
-            color: #22c55e;
-
-        }
-
-
-        .empty {
-
-            padding: 25px;
-
-            text-align: center;
-
-            background: #020101;
-
-            border-radius: 10px;
-
-            color: #94a3b8;
-
-        }
-
-
-        .nav {
-
-            text-align: center;
-
-            margin-top: 30px;
-
-        }
-
-
-        .nav a {
-
-            color: #60a5fa;
-
-            text-decoration: none;
-
-            margin: 0 10px;
-
-        }
-
-
-        .live-dot {
-
-            display: inline-block;
-
-            width: 10px;
-
-            height: 10px;
-
-            background: #22c55e;
-
-            border-radius: 50%;
-
-            margin-right: 6px;
-
-        }
-
-    </style>
-
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dashboard · Brute Force Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-
-
 <body>
 
+{% set active = 'dashboard' %}
+{% include "_navbar.html" %}
 
-<div class="container">
-
-
-    <h1>
-
-        🛡️ Brute Force Detection Dashboard
-
-    </h1>
-
-
-    <div class="status">
-
-        <span class="live-dot"></span>
-
-        LIVE MONITORING
-
-        — updates every 3 seconds
-
+<main class="page">
+    <div class="page-header">
+        <div>
+            <h1>Security Overview</h1>
+            <p>Real-time monitoring of login activity and brute-force attacks</p>
+        </div>
+        <div>
+            <span class="live-pill"><span class="dot"></span>LIVE</span>
+            <span class="updated" id="updated">Loading…</span>
+        </div>
     </div>
 
+    <!-- stats cards -->
+    <section class="stats">
+        <div class="stat">
+            <div class="stat-label">Login events</div>
+            <div class="stat-value" id="total_logins">0</div>
+            <div class="stat-sub"><span id="successful_logins">0</span> successful · <span id="failed_logins">0</span> failed</div>
+        </div>
+        <div class="stat red">
+            <div class="stat-label">Attacks detected</div>
+            <div class="stat-value" id="total_attacks">0</div>
+            <div class="stat-sub">Brute-force alerts raised</div>
+        </div>
+        <div class="stat amber">
+            <div class="stat-label">Suspicious IPs</div>
+            <div class="stat-value" id="suspicious_ips">0</div>
+            <div class="stat-sub">Unique attacking sources</div>
+        </div>
+        <div class="stat green">
+            <div class="stat-label">Blocked right now</div>
+            <div class="stat-value" id="blocked_ips">0</div>
+            <div class="stat-sub"><span id="blocked_requests">0</span> requests rejected</div>
+        </div>
+    </section>
 
-    <!-- Statistics -->
-
-
-    <div class="cards">
-
-
-        <div class="card">
-
-            <h3>Total Login Events</h3>
-
-            <div class="number">
-
-                {{ total_logins }}
-
+    <!-- activity chart -->
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Login activity</h2>
+            <div class="legend">
+                <span><i style="background:var(--ok)"></i>Success</span>
+                <span><i style="background:var(--warn)"></i>Failed</span>
+                <span><i style="background:var(--danger)"></i>Blocked</span>
+                <span class="muted">Last 30 minutes</span>
             </div>
-
         </div>
+        <div class="chart" id="chart"></div>
+    </section>
 
+    <div class="grid-2">
+        <!-- detection rule -->
+        <section class="panel">
+            <div class="panel-head"><h2>Detection rule</h2><span>config.py</span></div>
+            <dl class="kv">
+                <dt>Trigger</dt><dd>{{ threshold }} failed logins</dd>
+                <dt>Time window</dt><dd>{{ window }} seconds</dd>
+                <dt>Grouped by</dt><dd>Source IP address</dd>
+                <dt>Response</dt><dd>HIGH alert + block IP for {{ block_minutes }} min</dd>
+            </dl>
+        </section>
 
-        <div class="card">
-
-            <h3>Total Attacks</h3>
-
-            <div class="number">
-
-                {{ total_attacks }}
-
+        <!-- blocked IPs -->
+        <section class="panel">
+            <div class="panel-head"><h2>Blocked IPs</h2><span id="blocked-count">0 active</span></div>
+            <div class="table-wrap short">
+                <table>
+                    <thead><tr><th>Source IP</th><th>Blocked until</th><th>Reason</th><th></th></tr></thead>
+                    <tbody id="blocked-body"></tbody>
+                </table>
+                <div class="empty" id="blocked-empty">No IPs are blocked.</div>
             </div>
-
-        </div>
-
-
-        <div class="card">
-
-            <h3>High Risk</h3>
-
-            <div class="number high">
-
-                {{ high_risk }}
-
-            </div>
-
-        </div>
-
-
-        <div class="card">
-
-            <h3>Suspicious IPs</h3>
-
-            <div class="number">
-
-                {{ suspicious_ips }}
-
-            </div>
-
-        </div>
-
-
+        </section>
     </div>
 
-
-
-    <!-- Security Alerts -->
-
-
-    <div class="section">
-
-
-        <h2>
-
-            🚨 Security Alerts
-
-        </h2>
-
-
-        {% if alerts %}
-
-
-        <table>
-
-
-            <tr>
-
-                <th>Time</th>
-
-                <th>Threat</th>
-
-                <th>IP Address</th>
-
-                <th>User</th>
-
-                <th>Attempts</th>
-
-                <th>Risk</th>
-
-            </tr>
-
-
-            {% for alert in alerts %}
-
-
-            <tr>
-
-
-                <td>
-
-                    {{ alert["timestamp"] }}
-
-                </td>
-
-
-                <td>
-
-                    🚨 Brute Force Attack
-
-                </td>
-
-
-                <td>
-
-                    {{ alert["ip_address"] }}
-
-                </td>
-
-
-                <td>
-
-                    {{ alert["username"] }}
-
-                </td>
-
-
-                <td>
-
-                    {{ alert["attempts"] }}
-
-                </td>
-
-
-                <td class="high">
-
-                    🔴 {{ alert["risk"] }}
-
-                </td>
-
-
-            </tr>
-
-
-            {% endfor %}
-
-
-        </table>
-
-
-        {% else %}
-
-
-        <div class="empty">
-
-            ✅ No brute-force attacks detected.
-
+    <!-- alerts -->
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Security alerts</h2>
+            <a class="btn-small" href="/export/alerts.csv">Export CSV</a>
         </div>
-
-
-        {% endif %}
-
-
-    </div>
-
-
-
-    <!-- Recent Login Events -->
-
-
-    <div class="section">
-
-
-        <h2>
-
-            📋 Recent Login Events
-
-        </h2>
-
-
-        {% if attempts %}
-
-
-        <table>
-
-
-            <tr>
-
-                <th>Time</th>
-
-                <th>Username</th>
-
-                <th>IP Address</th>
-
-                <th>Status</th>
-
-            </tr>
-
-
-            {% for attempt in attempts %}
-
-
-            <tr>
-
-
-                <td>
-
-                    {{ attempt["timestamp"] }}
-
-                </td>
-
-
-                <td>
-
-                    {{ attempt["username"] }}
-
-                </td>
-
-
-                <td>
-
-                    {{ attempt["ip_address"] }}
-
-                </td>
-
-
-                <td class="failed">
-
-                    ❌ {{ attempt["status"] }}
-
-                </td>
-
-
-            </tr>
-
-
-            {% endfor %}
-
-
-        </table>
-
-
-        {% else %}
-
-
-        <div class="empty">
-
-            No login events recorded yet.
-
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Time</th><th>Threat</th><th>Source IP</th><th>Target user</th><th>Attempts</th><th>Risk</th></tr></thead>
+                <tbody id="alerts-body"></tbody>
+            </table>
+            <div class="empty" id="alerts-empty">No brute-force attacks detected.</div>
         </div>
+    </section>
 
+    <!-- login events -->
+    <section class="panel">
+        <div class="panel-head"><h2>Recent login events</h2><span>Latest 100</span></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Time</th><th>Username</th><th>Source IP</th><th>Result</th></tr></thead>
+                <tbody id="logins-body"></tbody>
+            </table>
+            <div class="empty" id="logins-empty">No login events yet. Try the <a href="/login" class="link">Login Lab</a>.</div>
+        </div>
+    </section>
 
-        {% endif %}
+    <div class="footer">Brute Force Detector · Flask + SQLite · Educational security project</div>
+</main>
 
+<script>
+const BADGE = { SUCCESS: "ok", FAILED: "failed", BLOCKED: "high", HIGH: "high" };
+const $ = (id) => document.getElementById(id);
+const getJSON = (url) => fetch(url).then(r => r.json());
 
-    </div>
+// table row helper -> textContent use kiya taaki username me koi HTML daale to wo run na ho
+function cell(text, cls, badge) {
+    const td = document.createElement("td");
+    if (badge) {
+        const s = document.createElement("span");
+        s.className = "badge " + badge;
+        s.textContent = text;
+        td.appendChild(s);
+    } else {
+        td.textContent = text;
+    }
+    if (cls) td.className = cls;
+    return td;
+}
 
+function fillTable(bodyId, emptyId, rows, toCells) {
+    $(bodyId).replaceChildren(...rows.map(r => {
+        const tr = document.createElement("tr");
+        tr.append(...toCells(r));
+        return tr;
+    }));
+    $(emptyId).style.display = rows.length ? "none" : "block";
+}
 
-    <div class="nav">
+// stacked bar chart (SVG) -> koi library nahi chahiye
+function drawChart(data) {
+    const W = 1000, H = 180, pad = { l: 34, r: 8, t: 10, b: 24 };
+    const max = Math.max(4, ...data.map(d => d.SUCCESS + d.FAILED + d.BLOCKED));
+    const bw = (W - pad.l - pad.r) / data.length;
+    const y = v => (H - pad.b) - (v / max) * (H - pad.t - pad.b);
+    const colors = { SUCCESS: "var(--ok)", FAILED: "var(--warn)", BLOCKED: "var(--danger)" };
 
-        <a href="/login">
+    let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Login attempts per minute">`;
+    [0, 0.5, 1].forEach(f => {
+        const v = Math.round(max * f), yy = y(v);
+        svg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${yy}" y2="${yy}" class="grid"/>`;
+        svg += `<text x="${pad.l - 6}" y="${yy + 4}" text-anchor="end" class="axis">${v}</text>`;
+    });
+    data.forEach((d, i) => {
+        let base = 0;
+        const x = pad.l + i * bw + 2;
+        ["SUCCESS", "FAILED", "BLOCKED"].forEach(k => {
+            if (!d[k]) return;
+            const top = y(base + d[k]), h = y(base) - top;
+            svg += `<rect x="${x}" y="${top}" width="${bw - 4}" height="${h}" fill="${colors[k]}"><title>${d.minute} · ${k}: ${d[k]}</title></rect>`;
+            base += d[k];
+        });
+        if (i % 5 === 0 || i === data.length - 1)
+            svg += `<text x="${x + (bw - 4) / 2}" y="${H - 6}" text-anchor="middle" class="axis">${d.minute}</text>`;
+    });
+    $("chart").innerHTML = svg + "</svg>";
+}
 
-            🔐 Login Testing
+async function unblock(ip) {
+    await fetch("/api/blocked/unblock", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip_address: ip })
+    });
+    refresh();
+}
 
-        </a>
+async function refresh() {
+    try {
+        const [stats, alerts, logins, blocked, activity] = await Promise.all([
+            getJSON("/api/stats"), getJSON("/api/alerts"), getJSON("/api/logins"),
+            getJSON("/api/blocked"), getJSON("/api/activity")
+        ]);
 
+        for (const k in stats) if ($(k)) $(k).textContent = stats[k];
 
-        |
+        drawChart(activity);
 
+        fillTable("alerts-body", "alerts-empty", alerts, a => [
+            cell(a.timestamp, "muted"), cell("Brute-force attack"), cell(a.ip_address, "mono"),
+            cell(a.username), cell(a.attempts), cell(a.risk, null, "high")
+        ]);
 
-        <a href="/ip">
+        fillTable("logins-body", "logins-empty", logins, l => [
+            cell(l.timestamp, "muted"), cell(l.username), cell(l.ip_address, "mono"),
+            cell(l.status, null, BADGE[l.status])
+        ]);
 
-            🌐 Check My IP
+        fillTable("blocked-body", "blocked-empty", blocked, b => {
+            const td = document.createElement("td");
+            td.className = "right";
+            const btn = document.createElement("button");
+            btn.className = "btn-small";
+            btn.textContent = "Unblock";
+            btn.onclick = () => unblock(b.ip_address);
+            td.appendChild(btn);
+            return [cell(b.ip_address, "mono"), cell(b.blocked_until.slice(11), "muted"), cell(b.reason, "muted"), td];
+        });
+        $("blocked-count").textContent = blocked.length + " active";
 
-        </a>
+        $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
+    } catch (e) {
+        $("updated").textContent = "Connection lost, retrying…";
+    }
+}
 
-    </div>
-
-
-</div>
-
+refresh();
+setInterval(refresh, 3000);
+</script>
 
 </body>
-
 </html>

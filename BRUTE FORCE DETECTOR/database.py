@@ -1,206 +1,170 @@
 import sqlite3
-from datetime import datetime
+from contextlib import closing
+from datetime import datetime, timedelta
 
-DATABASE = "security.db"
+from werkzeug.security import generate_password_hash
+
+import config
+
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def fmt(dt):
+    return dt.strftime(TIME_FORMAT)
+
+
+def now_str():
+    return fmt(datetime.now())
 
 
 def get_connection():
-    connection = sqlite3.connect(DATABASE)
-    connection.row_factory = sqlite3.Row
-    return connection
+    conn = sqlite3.connect(config.DATABASE)
+    conn.row_factory = sqlite3.Row  # row["username"] jaise access ke liye
+    return conn
+
+
+# ek hi helper se saari queries chalengi -> har jagah connect/close likhne ki zarurat nahi
+def query(sql, params=(), one=False, commit=False):
+    with closing(get_connection()) as conn:
+        cur = conn.execute(sql, params)
+        if commit:
+            conn.commit()
+            return cur.lastrowid
+        rows = cur.fetchall()
+        if one:
+            return rows[0] if rows else None
+        return rows
 
 
 def initialize_database():
-    connection = get_connection()
-    cursor = connection.cursor()
+    with closing(get_connection()) as conn:
+        conn.executescript('''
+            CREATE TABLE IF NOT EXISTS users (
+                username TEXT PRIMARY KEY,
+                password_hash TEXT NOT NULL);
 
-    # Login events table
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS login_attempts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT NOT NULL,
-            username TEXT NOT NULL,
-            ip_address TEXT NOT NULL,
-            status TEXT NOT NULL
-        )
-    """)
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                username TEXT NOT NULL,
+                ip_address TEXT NOT NULL,
+                status TEXT NOT NULL);       -- SUCCESS / FAILED / BLOCKED
 
-    # Security alerts table
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS alerts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT NOT NULL,
-            username TEXT NOT NULL,
-            ip_address TEXT NOT NULL,
-            attempts INTEGER NOT NULL,
-            risk TEXT NOT NULL
-        )
-    """)
+            CREATE TABLE IF NOT EXISTS alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                username TEXT NOT NULL,
+                ip_address TEXT NOT NULL,
+                attempts INTEGER NOT NULL,
+                risk TEXT NOT NULL);
 
-    connection.commit()
-    connection.close()
+            CREATE TABLE IF NOT EXISTS blocked_ips (
+                ip_address TEXT PRIMARY KEY,
+                blocked_at TEXT NOT NULL,
+                blocked_until TEXT NOT NULL,
+                reason TEXT NOT NULL);
 
+            -- detection query har login pe chalti h, index se fast rahegi
+            CREATE INDEX IF NOT EXISTS idx_attempts_ip_time ON login_attempts (ip_address, timestamp);
+        ''')
+
+        # demo users ka sirf hash save karo
+        for username, password in config.DEMO_USERS.items():
+            conn.execute("INSERT OR IGNORE INTO users (username, password_hash) VALUES (?, ?)",
+                         (username, generate_password_hash(password)))
+        conn.commit()
+
+
+# ---------- users ----------
+
+def get_password_hash(username):
+    row = query("SELECT password_hash FROM users WHERE username = ?", (username,), one=True)
+    return row["password_hash"] if row else None
+
+
+# ---------- login attempts ----------
 
 def record_login(username, ip_address, status):
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    timestamp = datetime.now().strftime(
-        "%Y-%m-%d %H:%M:%S"
-    )
-
-    cursor.execute("""
-        INSERT INTO login_attempts
-        (timestamp, username, ip_address, status)
-        VALUES (?, ?, ?, ?)
-    """, (
-        timestamp,
-        username,
-        ip_address,
-        status
-    ))
-
-    connection.commit()
-    connection.close()
+    query("INSERT INTO login_attempts (timestamp, username, ip_address, status) VALUES (?, ?, ?, ?)",
+          (now_str(), username, ip_address, status), commit=True)
 
 
-def get_recent_failed_attempts(ip_address):
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    cursor.execute("""
-        SELECT *
-        FROM login_attempts
-        WHERE ip_address = ?
-        AND status = 'FAILED'
-        ORDER BY id DESC
-        LIMIT 100
-    """, (ip_address,))
-
-    results = cursor.fetchall()
-
-    connection.close()
-
-    return results
+def count_failed_since(ip_address, since):
+    row = query("SELECT COUNT(*) AS n FROM login_attempts WHERE ip_address = ? AND status = 'FAILED' AND timestamp >= ?",
+                (ip_address, since), one=True)
+    return row["n"]
 
 
-def alert_already_exists(ip_address):
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    cursor.execute("""
-        SELECT id
-        FROM alerts
-        WHERE ip_address = ?
-        ORDER BY id DESC
-        LIMIT 1
-    """, (ip_address,))
-
-    result = cursor.fetchone()
-
-    connection.close()
-
-    return result is not None
+def get_login_attempts(limit=100):
+    return query("SELECT * FROM login_attempts ORDER BY id DESC LIMIT ?", (limit,))
 
 
-def create_alert(username, ip_address, attempts):
-    connection = get_connection()
-    cursor = connection.cursor()
+# ---------- alerts ----------
 
-    timestamp = datetime.now().strftime(
-        "%Y-%m-%d %H:%M:%S"
-    )
-
-    cursor.execute("""
-        INSERT INTO alerts
-        (timestamp, username, ip_address, attempts, risk)
-        VALUES (?, ?, ?, ?, ?)
-    """, (
-        timestamp,
-        username,
-        ip_address,
-        attempts,
-        "HIGH"
-    ))
-
-    connection.commit()
-    connection.close()
+def last_alert_time(ip_address):
+    row = query("SELECT MAX(timestamp) AS t FROM alerts WHERE ip_address = ?", (ip_address,), one=True)
+    return row["t"]
 
 
-def get_alerts():
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    cursor.execute("""
-        SELECT *
-        FROM alerts
-        ORDER BY id DESC
-        LIMIT 100
-    """)
-
-    results = cursor.fetchall()
-
-    connection.close()
-
-    return results
+def create_alert(username, ip_address, attempts, risk="HIGH"):
+    query("INSERT INTO alerts (timestamp, username, ip_address, attempts, risk) VALUES (?, ?, ?, ?, ?)",
+          (now_str(), username, ip_address, attempts, risk), commit=True)
 
 
-def get_login_attempts():
-    connection = get_connection()
-    cursor = connection.cursor()
+def get_alerts(limit=100):
+    return query("SELECT * FROM alerts ORDER BY id DESC LIMIT ?", (limit,))
 
-    cursor.execute("""
-        SELECT *
-        FROM login_attempts
-        ORDER BY id DESC
-        LIMIT 100
-    """)
 
-    results = cursor.fetchall()
+# ---------- blocked IPs ----------
 
-    connection.close()
+def block_ip(ip_address, minutes, reason):
+    now = datetime.now()
+    query("INSERT OR REPLACE INTO blocked_ips (ip_address, blocked_at, blocked_until, reason) VALUES (?, ?, ?, ?)",
+          (ip_address, fmt(now), fmt(now + timedelta(minutes=minutes)), reason), commit=True)
 
-    return results
 
+def get_active_block(ip_address):
+    return query("SELECT * FROM blocked_ips WHERE ip_address = ? AND blocked_until > ?",
+                 (ip_address, now_str()), one=True)
+
+
+def unblock_ip(ip_address):
+    query("DELETE FROM blocked_ips WHERE ip_address = ?", (ip_address,), commit=True)
+
+
+def get_blocked_ips():
+    return query("SELECT * FROM blocked_ips WHERE blocked_until > ? ORDER BY blocked_at DESC", (now_str(),))
+
+
+# ---------- dashboard data ----------
 
 def get_statistics():
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    cursor.execute("""
-        SELECT COUNT(*) AS count
-        FROM alerts
-    """)
-
-    total_attacks = cursor.fetchone()["count"]
-
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM alerts
-        WHERE risk = 'HIGH'
-    """)
-
-    high_risk = cursor.fetchone()[0]
-
-    cursor.execute("""
-        SELECT COUNT(DISTINCT ip_address)
-        FROM alerts
-    """)
-
-    suspicious_ips = cursor.fetchone()[0]
-
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM login_attempts
-    """)
-
-    total_logins = cursor.fetchone()[0]
-
-    connection.close()
-
+    attempts = query("SELECT status, COUNT(*) AS n FROM login_attempts GROUP BY status")
+    by_status = {r["status"]: r["n"] for r in attempts}
+    alerts = query("SELECT COUNT(*) AS n, COUNT(DISTINCT ip_address) AS ips FROM alerts", one=True)
+    blocked = query("SELECT COUNT(*) AS n FROM blocked_ips WHERE blocked_until > ?", (now_str(),), one=True)
     return {
-        "total_attacks": total_attacks,
-        "high_risk": high_risk,
-        "suspicious_ips": suspicious_ips,
-        "total_logins": total_logins
+        "total_logins": sum(by_status.values()),
+        "successful_logins": by_status.get("SUCCESS", 0),
+        "failed_logins": by_status.get("FAILED", 0),
+        "blocked_requests": by_status.get("BLOCKED", 0),
+        "total_attacks": alerts["n"],
+        "suspicious_ips": alerts["ips"],
+        "blocked_ips": blocked["n"],
     }
+
+
+# last N minute ka per-minute count (chart ke liye)
+def get_activity(minutes=30):
+    now = datetime.now().replace(second=0, microsecond=0)
+    start = now - timedelta(minutes=minutes - 1)
+    rows = query('''SELECT substr(timestamp, 1, 16) AS minute, status, COUNT(*) AS n
+                    FROM login_attempts WHERE timestamp >= ? GROUP BY minute, status''', (fmt(start),))
+    buckets = {}
+    for i in range(minutes):
+        key = (start + timedelta(minutes=i)).strftime("%Y-%m-%d %H:%M")
+        buckets[key] = {"minute": key[11:], "SUCCESS": 0, "FAILED": 0, "BLOCKED": 0}
+    for r in rows:
+        if r["minute"] in buckets and r["status"] in buckets[r["minute"]]:
+            buckets[r["minute"]][r["status"]] = r["n"]
+    return list(buckets.values())

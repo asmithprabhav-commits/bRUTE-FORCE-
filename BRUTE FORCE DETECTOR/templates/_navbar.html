@@ -1,0 +1,38 @@
+<nav class="navbar">
+    <a href="/" class="brand">
+        <span class="brand-logo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
+        </span>
+        <span>Brute Force Detector</span>
+    </a>
+    <div class="nav-links">
+        <a href="/" class="{{ 'active' if active == 'home' }}">Home</a>
+        <a href="/login" class="{{ 'active' if active == 'login' }}">Login Lab</a>
+
+        <!-- baaki sab options is menu me (details tag -> bina JS ke dropdown) -->
+        <details class="menu {{ 'active' if active in ['dashboard', 'about', 'guide'] }}">
+            <summary>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                Menu
+            </summary>
+            <div class="menu-list">
+                <a href="/dashboard">Admin Panel</a>
+                <a href="/about">About</a>
+                <a href="/guide">Demo Guide</a>
+                {% if session.get('admin') %}
+                <form method="post" action="/admin/logout">
+                    <button type="submit">Sign out</button>
+                </form>
+                {% endif %}
+            </div>
+        </details>
+    </div>
+</nav>
+<script>
+// menu ke bahar click karo to band ho jaye
+document.addEventListener("click", function (e) {
+    document.querySelectorAll("details.menu[open]").forEach(function (m) {
+        if (!m.contains(e.target)) m.removeAttribute("open");
+    });
+});
+</script>

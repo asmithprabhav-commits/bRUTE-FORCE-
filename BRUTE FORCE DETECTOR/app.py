@@ -1,191 +1,257 @@
-from flask import (
-    Flask,
-    request,
-    jsonify,
-    render_template
-)
+# run karne ke liye:  pip install -r requirements.txt   phir   python app.py
+import csv
+import io
+import logging
+from datetime import datetime
+from functools import wraps
 
-from database import (
-    initialize_database,
-    record_login,
-    get_alerts,
-    get_login_attempts,
-    get_statistics
-)
+from flask import (Flask, Response, jsonify, redirect, render_template, request,
+                   session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
 
+import config
+import database as db
 from detector import check_bruteforce
 
+# ---------- logging: console + security.log file dono me ----------
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s  %(levelname)-7s  %(name)s  %(message)s",
+    handlers=[logging.StreamHandler(), logging.FileHandler(config.LOG_FILE, encoding="utf-8")],
+)
+log = logging.getLogger("app")
 
 app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=config.SECRET_KEY,
+    SESSION_COOKIE_HTTPONLY=True,     # JavaScript cookie nahi padh payega
+    SESSION_COOKIE_SAMESITE="Lax",    # dusri site se request pe cookie nahi jayegi
+)
+db.initialize_database()
+
+# admin password bhi plain me compare nahi karenge
+ADMIN_HASH = generate_password_hash(config.ADMIN_PASSWORD)
+LOCAL_IPS = {"127.0.0.1", "::1"}
 
 
-# --------------------------------
-# Initialize database
-# --------------------------------
+def client_ip():
+    # proxy ke peeche ho to header se asli IP, warna seedha connection ka IP
+    if config.TRUST_PROXY and request.headers.get("X-Forwarded-For"):
+        return request.headers["X-Forwarded-For"].split(",")[0].strip()
+    return request.remote_addr
 
-initialize_database()
+
+def settings():
+    return {"threshold": config.THRESHOLD, "window": config.TIME_WINDOW,
+            "block_minutes": config.BLOCK_MINUTES}
 
 
-# --------------------------------
-# Dashboard
-# --------------------------------
+# dashboard aur API sirf admin ke liye
+def admin_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not session.get("admin"):
+            if request.path.startswith("/api/") or request.path.startswith("/export/"):
+                return jsonify({"error": "authentication required"}), 401
+            return redirect(url_for("admin_login", next=request.path))
+        return view(*args, **kwargs)
+    return wrapper
+
+
+# ---------- public pages ----------
 
 @app.route("/")
-def dashboard():
-
-    alerts = get_alerts()
-    attempts = get_login_attempts()
-    statistics = get_statistics()
-
-    return render_template(
-        "dashboard.html",
-
-        alerts=alerts,
-
-        attempts=attempts,
-
-        total_attacks=statistics["total_attacks"],
-
-        high_risk=statistics["high_risk"],
-
-        suspicious_ips=statistics["suspicious_ips"],
-
-        total_logins=statistics["total_logins"]
-    )
+def home():
+    return render_template("home.html")
 
 
-# --------------------------------
-# Login page
-# --------------------------------
+@app.route("/about")
+def about():
+    return render_template("about.html")
+
+
+@app.route("/guide")
+def guide():
+    return render_template("guide.html", demo_users=config.DEMO_USERS)
+
 
 @app.route("/login", methods=["GET"])
 def login_page():
-
     return render_template("login.html")
 
 
-# --------------------------------
-# Process login attempt
-# --------------------------------
+# public login ka jawab chhota rakhna h -> attacker ko count, limit ya block time pata nahi chalna chahiye
+MESSAGES = {
+    "SUCCESS": "Signed in successfully.",
+    "FAILED": "Invalid username or password.",
+    "BLOCKED": "Too many failed attempts. Access is temporarily blocked. Please try again later.",
+}
+
+
+def blocked_response(block_until):
+    retry = max(int((datetime.strptime(block_until, db.TIME_FORMAT) - datetime.now()).total_seconds()), 1)
+    res = jsonify({"status": "BLOCKED", "message": MESSAGES["BLOCKED"]})
+    res.headers["Retry-After"] = str(retry)   # standard HTTP header, browser/client ko kab retry karna h
+    return res, 429
+
 
 @app.route("/login", methods=["POST"])
 def login():
+    username = request.form.get("username", "").strip()[:64] or "unknown"
+    password = request.form.get("password", "")
+    ip = client_ip()
 
-    username = request.form.get(
-        "username",
-        "unknown"
-    ).strip()
+    # 1. IP pehle se block h to password check hi mat karo
+    block = db.get_active_block(ip)
+    if block:
+        db.record_login(username, ip, "BLOCKED")
+        log.info("Blocked request ip=%s user=%s", ip, username)
+        return blocked_response(block["blocked_until"])
 
-    if not username:
-        username = "unknown"
+    # 2. password ko hash se match karo
+    pw_hash = db.get_password_hash(username)
+    success = pw_hash is not None and check_password_hash(pw_hash, password)
+    status = "SUCCESS" if success else "FAILED"
+    db.record_login(username, ip, status)
+    log.info("Login %s ip=%s user=%s", status, ip, username)
 
+    if success:
+        return jsonify({"status": "SUCCESS", "message": MESSAGES["SUCCESS"]}), 200
 
-    # --------------------------------
-    # Automatically get client IP
-    # --------------------------------
-
-    ip_address = request.remote_addr
-
-
-    # --------------------------------
-    # Educational simulation
-    # --------------------------------
-
-    status = "FAILED"
-
-
-    # --------------------------------
-    # Record event immediately
-    # --------------------------------
-
-    record_login(
-        username,
-        ip_address,
-        status
-    )
+    # 3. failed h to brute force check karo. attack mila to isi request se block
+    detected, _ = check_bruteforce(username, ip)
+    if detected:
+        return blocked_response(db.get_active_block(ip)["blocked_until"])
+    return jsonify({"status": "FAILED", "message": MESSAGES["FAILED"]}), 401
 
 
-    # --------------------------------
-    # Run detection immediately
-    # --------------------------------
+# ---------- admin login (ye bhi detector se protected h) ----------
 
-    detected, count = check_bruteforce(
-        username,
-        ip_address
-    )
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if session.get("admin"):
+        return redirect(url_for("dashboard"))
 
+    next_url = request.values.get("next", "")
+    if not next_url.startswith("/") or next_url.startswith("//"):
+        next_url = url_for("dashboard")   # bahar ki site pe redirect na ho
 
-    # --------------------------------
-    # Return result to browser
-    # --------------------------------
+    error = None
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()[:64]
+        password = request.form.get("password", "")
+        ip = client_ip()
+        label = f"admin-panel:{username or 'unknown'}"
 
-    return jsonify({
+        # blocked IP admin login bhi nahi kar sakta. sirf local machine ko chhoot
+        # taaki operator khud ko lock out na kar le (break-glass access)
+        block = db.get_active_block(ip)
+        if block and ip not in LOCAL_IPS:
+            db.record_login(label, ip, "BLOCKED")
+            error = "Too many failed attempts. Please try again later."
+            return render_template("admin_login.html", error=error, next=next_url), 429
 
-        "username": username,
+        if username == config.ADMIN_USERNAME and check_password_hash(ADMIN_HASH, password):
+            db.record_login(label, ip, "SUCCESS")
+            log.info("Admin login SUCCESS ip=%s", ip)
+            session.clear()
+            session["admin"] = username
+            return redirect(next_url)
 
-        "ip_address": ip_address,
+        db.record_login(label, ip, "FAILED")
+        log.warning("Admin login FAILED ip=%s user=%s", ip, username)
+        check_bruteforce(label, ip)
+        error = "Invalid username or password."
 
-        "status": status,
-
-        "failed_attempts": count,
-
-        "bruteforce_detected": detected
-
-    })
-
-
-# --------------------------------
-# Show current client IP
-# --------------------------------
-
-@app.route("/ip")
-def show_ip():
-
-    return jsonify({
-
-        "ip_address": request.remote_addr
-
-    })
+    return render_template("admin_login.html", error=error, next=next_url), (401 if error else 200)
 
 
-# --------------------------------
-# API: Security alerts
-# --------------------------------
+@app.route("/admin/logout", methods=["POST"])
+def admin_logout():
+    session.clear()
+    return redirect(url_for("home"))
+
+
+@app.route("/dashboard")
+@admin_required
+def dashboard():
+    return render_template("dashboard.html", **settings())
+
+
+# ---------- JSON API (admin only, dashboard isi se live update hota h) ----------
+
+def rows_to_json(rows):
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/stats")
+@admin_required
+def api_stats():
+    return jsonify(db.get_statistics())
+
 
 @app.route("/api/alerts")
+@admin_required
 def api_alerts():
+    return rows_to_json(db.get_alerts())
 
-    alerts = get_alerts()
-
-    return jsonify([
-        dict(alert)
-        for alert in alerts
-    ])
-
-
-# --------------------------------
-# API: Login events
-# --------------------------------
 
 @app.route("/api/logins")
+@admin_required
 def api_logins():
-
-    attempts = get_login_attempts()
-
-    return jsonify([
-        dict(attempt)
-        for attempt in attempts
-    ])
+    return rows_to_json(db.get_login_attempts())
 
 
-# --------------------------------
-# Start server
-# --------------------------------
+@app.route("/api/blocked")
+@admin_required
+def api_blocked():
+    return rows_to_json(db.get_blocked_ips())
+
+
+@app.route("/api/activity")
+@admin_required
+def api_activity():
+    return jsonify(db.get_activity(30))
+
+
+@app.route("/api/blocked/unblock", methods=["POST"])
+@admin_required
+def api_unblock():
+    data = request.get_json(silent=True) or {}
+    ip = str(data.get("ip_address", "")).strip()
+    if not ip:
+        return jsonify({"error": "ip_address is required"}), 400
+    db.unblock_ip(ip)
+    log.info("IP unblocked by %s ip=%s", session["admin"], ip)
+    return jsonify({"unblocked": ip})
+
+
+# alerts ko CSV file me download karo (report banane ke liye)
+@app.route("/export/alerts.csv")
+@admin_required
+def export_alerts():
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["id", "timestamp", "username", "ip_address", "attempts", "risk"])
+    for a in db.get_alerts(limit=10000):
+        writer.writerow([a["id"], a["timestamp"], a["username"], a["ip_address"], a["attempts"], a["risk"]])
+    name = f"alerts_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+@app.errorhandler(404)
+def not_found(e):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "not found"}), 404
+    return render_template("404.html"), 404
+
 
 if __name__ == "__main__":
-
-    app.run(
-        host="0.0.0.0",
-        port=5000,
-        debug=True
-    )
+    log.info("Starting on http://%s:%d  (threshold=%d in %ds, block=%dmin)",
+             config.HOST, config.PORT, config.THRESHOLD, config.TIME_WINDOW, config.BLOCK_MINUTES)
+    # admin password website pe kahin nahi dikhta, sirf yahan terminal me (default use ho raha ho tab)
+    if config.USING_DEFAULT_ADMIN:
+        log.warning("Default admin login in use -> %s / %s  (set BFD_ADMIN_PASSWORD to change)",
+                    config.ADMIN_USERNAME, config.ADMIN_PASSWORD)
+    app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)

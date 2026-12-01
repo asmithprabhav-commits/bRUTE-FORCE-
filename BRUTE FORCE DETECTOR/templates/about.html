@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>About · Brute Force Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+{% set active = 'about' %}
+{% include "_navbar.html" %}
+
+<main class="page">
+    <div class="page-header">
+        <div>
+            <h1>About the project</h1>
+            <p>How the detector works and what it is built with</p>
+        </div>
+    </div>
+
+    <section class="section">
+        <h2 class="section-title">How it works</h2>
+        <div class="flow">
+            <div class="flow-step">
+                <span class="step-no">1</span>
+                <h3>Record</h3>
+                <p>Each login attempt is saved with its timestamp, username, source IP and result: success, failed or blocked.</p>
+            </div>
+            <div class="flow-step">
+                <span class="step-no">2</span>
+                <h3>Detect</h3>
+                <p>After every failed login, the detector counts failures from that IP within a sliding time window.</p>
+            </div>
+            <div class="flow-step">
+                <span class="step-no">3</span>
+                <h3>Respond</h3>
+                <p>When the limit is reached, a HIGH alert is raised and the IP is blocked for a set time. Blocked requests get HTTP 429.</p>
+            </div>
+            <div class="flow-step">
+                <span class="step-no">4</span>
+                <h3>Monitor</h3>
+                <p>Admins watch activity, alerts and blocked IPs on a live dashboard, and can unblock IPs or export alerts as CSV.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="section">
+        <h2 class="section-title">Features</h2>
+        <div class="features">
+            <div class="feature"><h3>Hashed passwords</h3><p>Credentials are checked against salted hashes. Plain-text passwords are never stored.</p></div>
+            <div class="feature"><h3>Automatic IP blocking</h3><p>Attacking IPs are rejected for a set time, even if they then guess the right password.</p></div>
+            <div class="feature"><h3>Live dashboard</h3><p>Stats, a 30-minute activity chart and event tables, updated every 3 seconds.</p></div>
+            <div class="feature"><h3>Protected admin panel</h3><p>The dashboard needs an admin sign-in, which is itself guarded by the same detector.</p></div>
+            <div class="feature"><h3>Audit log and CSV export</h3><p>Every login, alert and block is written to a log file. Alerts can be exported for reports.</p></div>
+            <div class="feature"><h3>Configurable and tested</h3><p>Limits are set with environment variables. Automated tests cover the full login and detection flow.</p></div>
+        </div>
+    </section>
+
+    <section class="section">
+        <h2 class="section-title">Built with</h2>
+        <div class="stack">
+            <span>Python 3</span><span>Flask</span><span>SQLite</span><span>Werkzeug security</span>
+            <span>HTML / CSS</span><span>JavaScript (no frameworks)</span><span>unittest</span>
+        </div>
+    </section>
+
+    <div class="footer">Brute Force Detector · Educational security project</div>
+</main>
+
+</body>
+</html>

@@ -1,259 +1,225 @@
-# 🛡️ Brute Force Detection Dashboard
+# Brute Force Detector
 
-A beginner-friendly cybersecurity project built with **Python, Flask, SQLite, HTML, CSS, and JavaScript** to detect and monitor potential brute-force login attacks in real time.
+A web-based security monitoring tool that detects brute-force login attacks in real time, blocks the attacking IP address, and shows everything on a live dashboard.
 
-The system records login attempts, automatically captures the client's IP address, analyzes failed login activity, and generates a high-risk security alert when multiple failed attempts occur within a short period.
-
----
-
-## 📌 Project Overview
-
-Brute-force attacks are a common cybersecurity threat where an attacker repeatedly attempts to guess a user's password.
-
-This project demonstrates how a basic security monitoring system can:
-
-- Record login attempts automatically
-- Capture the client's IP address
-- Monitor failed authentication attempts
-- Detect suspicious login activity
-- Generate security alerts
-- Display security events through a web dashboard
-- Store events in a SQLite database
-
-The project is designed as an **educational cybersecurity lab** for understanding the fundamentals of security monitoring and brute-force detection.
+Built with **Python, Flask and SQLite**, with a plain HTML/CSS/JavaScript frontend. There are no frontend frameworks or chart libraries.
 
 ---
 
-## 🚀 Features
+## Features
 
-### 🔐 Login Monitoring
-
-The application provides a test login page where login attempts are recorded automatically.
-
-Each event contains:
-
-- Timestamp
-- Username
-- IP address
-- Login status
+- **Real authentication:** demo accounts with salted password hashes (Werkzeug `generate_password_hash` / `check_password_hash`). Plain-text passwords are never stored.
+- **Sliding-window detection:** counts failed logins per source IP inside a configurable time window (default: 5 failures in 60 seconds).
+- **Automatic response:** an attack raises a HIGH alert and blocks the IP for a configurable time (default 5 minutes). Requests from a blocked IP get **HTTP 429**, even with the correct password.
+- **Protected admin panel:** the dashboard and API need an admin sign-in (session-based). Failed admin sign-ins go through the same detector. Local console access is never locked out, so the operator can always unblock.
+- **One alert per attack:** repeated failures in the same window don't flood the alert table.
+- **Live dashboard:** stats, a 30-minute activity chart (success / failed / blocked), blocked IPs with a one-click **Unblock**, alerts and recent login events. It updates every 3 seconds without reloading the page.
+- **CSV export** of all alerts for reporting.
+- **Audit log:** every login, detection and block is written to `security.log`.
+- **JSON API** for every piece of data on the dashboard.
+- **Configurable** through environment variables, with no code changes needed.
+- **Tested:** 18 automated tests cover login, detection, blocking, unblocking, admin access and the API.
 
 ---
 
-### 🌐 Real-Time IP Detection
+## How detection works
 
-The application automatically obtains the client's IP address using Flask's request information.
-
-```python
-ip_address = request.remote_addr
+```
+POST /login
+   │
+   ├─ IP currently blocked? ──yes──► record BLOCKED, return 429
+   │
+   ├─ check password against stored hash
+   │      ├─ correct ─► record SUCCESS, return 200
+   │      └─ wrong ───► record FAILED
+   │
+   └─ count FAILED attempts from this IP in the last TIME_WINDOW seconds
+          ├─ below THRESHOLD ─► return 401
+          └─ THRESHOLD or more ─► create HIGH alert (once per attack)
+                                    block IP for BLOCK_MINUTES
+                                    write to security.log
 ```
 
----
-
-### 🚨 Brute-Force Detection
-
-After every login attempt, the detector looks at the failed attempts from the same IP address.
-
-If an IP address makes **5 or more failed attempts within 60 seconds**, the system:
-
-- Flags the activity as a brute-force attack
-- Creates a **HIGH** risk security alert
-- Shows a warning on the login page straight away
-
-Each IP address gets one alert, so the alerts table stays readable.
+Failed attempts are looked up with an indexed query on `(ip_address, timestamp)`, so detection stays fast as the table grows.
 
 ---
 
-### 📊 Live Security Dashboard
-
-The dashboard refreshes every 3 seconds and shows:
-
-- **Total Login Events**: every attempt recorded
-- **Total Attacks**: number of brute-force alerts
-- **High Risk**: alerts marked as high risk
-- **Suspicious IPs**: unique IP addresses that triggered an alert
-- **Security Alerts** table: time, IP address, username, attempts and risk level
-- **Recent Login Events** table: the latest 100 login attempts
-
----
-
-### 🔌 JSON API
-
-| Endpoint | Method | Description |
-|---|---|---|
-| `/` | GET | Security dashboard |
-| `/login` | GET | Test login page |
-| `/login` | POST | Records a login attempt and runs detection |
-| `/ip` | GET | Shows your current IP address |
-| `/api/alerts` | GET | Latest 100 security alerts as JSON |
-| `/api/logins` | GET | Latest 100 login events as JSON |
-
-Example response from `POST /login`:
-
-```json
-{
-  "username": "admin",
-  "ip_address": "127.0.0.1",
-  "status": "FAILED",
-  "failed_attempts": 5,
-  "bruteforce_detected": true
-}
-```
-
----
-
-## 🛠️ Tech Stack
-
-- **Python 3**: backend logic
-- **Flask**: web server and API
-- **SQLite**: stores login events and alerts
-- **HTML, CSS, JavaScript**: login page and dashboard
-
----
-
-## 📁 Project Structure
+## Project structure
 
 ```
 BRUTE FORCE DETECTOR/
-├── app.py              # Flask routes: dashboard, login, API
-├── database.py         # SQLite setup, queries and statistics
-├── detector.py         # Brute-force detection logic
-├── requirements.txt    # Python dependencies
-└── templates/
-    ├── dashboard.html  # Live monitoring dashboard
-    └── login.html      # Test login page
+├── app.py              # Flask routes, login flow, API, CSV export, logging
+├── detector.py         # Brute-force detection and blocking logic
+├── database.py         # SQLite schema, queries, statistics
+├── config.py           # All settings (overridable with environment variables)
+├── requirements.txt
+├── static/
+│   └── style.css       # Shared stylesheet
+├── templates/
+│   ├── _navbar.html       # Shared navigation bar
+│   ├── home.html          # Landing page
+│   ├── about.html         # How it works, features, tech stack (Menu)
+│   ├── guide.html         # Test accounts and demo steps (Menu)
+│   ├── login.html         # Login Lab
+│   ├── admin_login.html   # Admin sign-in
+│   ├── dashboard.html     # Live monitoring dashboard (admin only)
+│   └── 404.html
+└── tests/
+    └── test_app.py     # Automated tests (unittest)
 ```
 
-`security.db` is created automatically the first time the app runs.
+`security.db` and `security.log` are created on first run and are ignored by Git.
 
 ---
 
-## ⚙️ How It Works
+## Getting started
 
-```
-User submits login form
-        │
-        ▼
-Flask records the attempt (timestamp, username, IP, status)
-        │
-        ▼
-Detector counts failed attempts from that IP in the last 60 seconds
-        │
-        ├── fewer than 5 ──► "Login attempt recorded"
-        │
-        └── 5 or more ─────► HIGH risk alert saved + "BRUTE FORCE DETECTED"
-                                     │
-                                     ▼
-                         Dashboard shows the alert
-```
-
----
-
-## 🚀 Installation & Setup
-
-### 1. Clone the repository
+**Requirements:** Python 3.10 or newer
 
 ```bash
 git clone https://github.com/asmithprabhav-commits/bRUTE-FORCE-.git
 cd "bRUTE-FORCE-/BRUTE FORCE DETECTOR"
-```
-
-### 2. Install the dependencies
-
-```bash
 pip install -r requirements.txt
-```
-
-### 3. Run the app
-
-```bash
 python app.py
 ```
 
-### 4. Open it in your browser
+Then open:
 
-- Login page: http://127.0.0.1:5000/login
-- Dashboard: http://127.0.0.1:5000/
+| Page | URL | Access |
+|---|---|---|
+| Home | http://127.0.0.1:5000/ | Public |
+| Login Lab | http://127.0.0.1:5000/login | Public |
+| Admin Panel (dashboard) | http://127.0.0.1:5000/dashboard | Admin only |
+| About | http://127.0.0.1:5000/about | Public, in the **Menu** |
+| Demo Guide | http://127.0.0.1:5000/guide | Public, in the **Menu** |
+
+The public pages show only what a visitor needs. Project details, test accounts and the Admin Panel are under the **Menu** in the navigation bar.
+
+### Demo accounts
+
+| Purpose | Username | Password |
+|---|---|---|
+| Login Lab user | `admin` | `Admin@123` |
+| Login Lab user | `analyst` | `Analyst@123` |
+| Dashboard admin | `asmi` | `prabhav` |
+
+The admin password is never shown on the website. When the default is in use, it is printed in the terminal at startup:
+
+```
+WARNING  app  Default admin login in use -> asmi / prabhav  (set BFD_ADMIN_PASSWORD to change)
+```
+
+Set `BFD_ADMIN_PASSWORD` to use your own admin password.
+
+### Try it
+
+1. Open **Menu → Admin Panel** and sign in as `asmi`.
+2. In another tab, open the **Login Lab** and sign in with `admin` / `Admin@123`. It shows as **SUCCESS** on the dashboard.
+3. Enter a wrong password **5 times within 60 seconds**.
+4. On the 5th attempt the attack is detected and your IP is **blocked for 5 minutes**.
+5. Try the correct password: it is rejected with **429**.
+6. On the **Dashboard**, click **Unblock** to restore access.
 
 ---
 
-## 🧪 How to Test It
+## Configuration
 
-1. Open the **dashboard** in one browser tab.
-2. Open the **login page** in another tab.
-3. Submit the login form **5 times within 60 seconds**.
-4. On the 5th attempt, the login page shows **🚨 BRUTE FORCE DETECTED**.
-5. The dashboard shows the new alert within 3 seconds.
+All settings live in `config.py` and can be overridden with environment variables:
 
----
+| Variable | Default | Description |
+|---|---|---|
+| `BFD_THRESHOLD` | `5` | Failed logins that count as an attack |
+| `BFD_WINDOW` | `60` | Time window in seconds |
+| `BFD_BLOCK_MINUTES` | `5` | How long an attacking IP is blocked |
+| `BFD_DATABASE` | `security.db` | SQLite database file |
+| `BFD_LOG_FILE` | `security.log` | Audit log file |
+| `BFD_HOST` | `127.0.0.1` | Address to listen on |
+| `BFD_PORT` | `5000` | Port |
+| `BFD_DEBUG` | `0` | Set to `1` for Flask debug mode |
+| `BFD_ADMIN_USER` | `asmi` | Dashboard admin username |
+| `BFD_ADMIN_PASSWORD` | `prabhav` | Dashboard admin password |
+| `BFD_SECRET_KEY` | random | Key used to sign session cookies (set it to keep sessions across restarts) |
+| `BFD_TRUST_PROXY` | `0` | Set to `1` to read the client IP from `X-Forwarded-For` behind a reverse proxy |
 
-## 🔧 Configuration
+Example (Windows):
 
-You can change the detection rules in `detector.py`:
-
-```python
-THRESHOLD = 5      # failed attempts needed to trigger an alert
-TIME_WINDOW = 60   # time window in seconds
+```bat
+set BFD_THRESHOLD=3
+set BFD_BLOCK_MINUTES=1
+python app.py
 ```
 
 ---
 
-## 🗄️ Database Schema
+## API
 
-**login_attempts**
+All `/api/*` and `/export/*` endpoints need an admin session and return **401** otherwise.
 
-| Column | Type | Description |
+| Method | Endpoint | Description |
 |---|---|---|
-| id | INTEGER | Primary key |
-| timestamp | TEXT | Time of the attempt |
-| username | TEXT | Username entered |
-| ip_address | TEXT | Client IP address |
-| status | TEXT | Login result (`FAILED`) |
+| `POST` | `/login` | Public. Form fields `username`, `password`. Returns 200 / 401 / 429 |
+| `POST` | `/admin/login` | Admin sign-in (form) |
+| `POST` | `/admin/logout` | Sign out |
+| `GET` | `/api/stats` | Totals for the dashboard cards |
+| `GET` | `/api/alerts` | Latest 100 alerts |
+| `GET` | `/api/logins` | Latest 100 login events |
+| `GET` | `/api/blocked` | Currently blocked IPs |
+| `GET` | `/api/activity` | Per-minute counts for the last 30 minutes |
+| `POST` | `/api/blocked/unblock` | JSON `{"ip_address": "..."}` |
+| `GET` | `/export/alerts.csv` | Download all alerts as CSV |
+### Public login responses
 
-**alerts**
+The public `/login` endpoint deliberately reveals nothing useful to an attacker: no attempt count, no limit, no block time in the body.
 
-| Column | Type | Description |
+| Result | HTTP | Body |
 |---|---|---|
-| id | INTEGER | Primary key |
-| timestamp | TEXT | Time the alert was created |
-| username | TEXT | Username targeted |
-| ip_address | TEXT | Attacking IP address |
-| attempts | INTEGER | Failed attempts counted |
-| risk | TEXT | Risk level (`HIGH`) |
+| Correct password | `200` | `{"status": "SUCCESS", "message": "Signed in successfully."}` |
+| Wrong password | `401` | `{"status": "FAILED", "message": "Invalid username or password."}` |
+| Attack detected / IP blocked | `429` | `{"status": "BLOCKED", "message": "Too many failed attempts. ..."}` plus a standard `Retry-After` header |
+
+The full details (attempt counts, IPs, block times) are only visible to admins in the Admin Panel and the `/api/*` endpoints.
 
 ---
 
-## ⚠️ Limitations
+## Running the tests
 
-This is an educational lab, not a production security tool:
+```bash
+cd "BRUTE FORCE DETECTOR"
+python -m unittest discover -s tests -v
+```
 
-- Every login attempt is treated as **FAILED**. No real password is checked.
-- Each IP address gets only one alert, even if it attacks again later.
-- The app runs with `debug=True` on `0.0.0.0`. Do not expose it to the internet.
-- Behind a proxy or load balancer, `request.remote_addr` shows the proxy's IP, not the client's.
+The tests use a temporary database, so your real data isn't touched.
 
 ---
 
-## 🔮 Future Improvements
+## Database schema
 
-- Real user accounts with hashed passwords (e.g. bcrypt)
-- Automatically block IPs after an alert
-- Detect attacks spread across many IPs or usernames
+| Table | Columns |
+|---|---|
+| `users` | `username`, `password_hash` |
+| `login_attempts` | `id`, `timestamp`, `username`, `ip_address`, `status` (SUCCESS / FAILED / BLOCKED) |
+| `alerts` | `id`, `timestamp`, `username`, `ip_address`, `attempts`, `risk` |
+| `blocked_ips` | `ip_address`, `blocked_at`, `blocked_until`, `reason` |
+
+---
+
+## Limitations
+
+- Detection is per IP address, so a **distributed attack** (many IPs, few attempts each) would not be caught.
+- There is a single admin account configured through environment variables, with no user management.
+- Requests from the local machine can always reach the admin sign-in, even when blocked. This is intentional, so the operator can't lock themselves out.
+- SQLite is fine for a single server. A multi-server setup would need a shared store such as Redis or PostgreSQL.
+
+## Future improvements
+
+- Multiple admin accounts with roles
+- Per-username detection to catch password spraying across many IPs
+- Increasing block times for repeat offenders
 - Email or Slack notifications for new alerts
-- Charts showing attack activity over time
-- Export alerts to CSV
+- Docker image for one-command setup
 
 ---
 
-## 📚 What I Learned
+## Disclaimer
 
-- How brute-force attacks work and how to spot them
-- Time-window based detection using thresholds
-- Logging security events into a database
-- Building a Flask web app with a JSON API
-- Showing security data on a live dashboard
-
----
-
-## ⚖️ Disclaimer
-
-This project is for **educational purposes only**. Only test it on systems you own or have permission to test.
+This project is for **educational purposes**. Only test it on systems you own or have permission to test.
