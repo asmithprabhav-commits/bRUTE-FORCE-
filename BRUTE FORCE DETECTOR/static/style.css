@@ -199,6 +199,7 @@ body.home { min-height: 100vh; display: flex; flex-direction: column; }
 .hero-center .hero-actions { justify-content: center; }
 .page.narrow { max-width: 760px; }
 .hero-center h1 + .hero-actions { margin-top: 32px; }
+.auth-wrap .result { margin: 0 0 18px; }
 .card h2.form-title { margin-bottom: 22px; }
 .hint-left { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
 

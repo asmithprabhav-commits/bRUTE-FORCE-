@@ -4,6 +4,18 @@ A web-based security monitoring tool that detects brute-force login attacks in r
 
 Built with **Python, Flask and SQLite**, with a plain HTML/CSS/JavaScript frontend. There are no frontend frameworks or chart libraries.
 
+![Admin Panel dashboard](docs/screenshots/dashboard.png)
+
+---
+
+## Screenshots
+
+| Home page and Menu | Login Lab after an attack is detected |
+|---|---|
+| ![Home page with the Menu open](docs/screenshots/home.png) | ![Login Lab showing the blocked message](docs/screenshots/login-blocked.png) |
+
+The dashboard screenshot uses sample data. Attacking IPs are from the reserved documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`).
+
 ---
 
 ## Features
