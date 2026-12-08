@@ -94,7 +94,7 @@
         </div>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Time</th><th>Threat</th><th>Source IP</th><th>Target user</th><th>Attempts</th><th>Risk</th></tr></thead>
+                <thead><tr><th>Time</th><th>Threat</th><th>Source IP</th><th>Target user</th><th>Attempts</th><th>Risk</th><th>Via</th></tr></thead>
                 <tbody id="alerts-body"></tbody>
             </table>
             <div class="empty" id="alerts-empty">No brute-force attacks detected.</div>
@@ -106,7 +106,7 @@
         <div class="panel-head"><h2>Recent login events</h2><span>Latest 100</span></div>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Time</th><th>Username</th><th>Source IP</th><th>Result</th></tr></thead>
+                <thead><tr><th>Time</th><th>Username</th><th>Source IP</th><th>Result</th><th>Via</th></tr></thead>
                 <tbody id="logins-body"></tbody>
             </table>
             <div class="empty" id="logins-empty">No login events yet. Try the <a href="/login" class="link">Login Lab</a>.</div>
@@ -195,12 +195,12 @@ async function refresh() {
 
         fillTable("alerts-body", "alerts-empty", alerts, a => [
             cell(a.timestamp, "muted"), cell("Brute-force attack"), cell(a.ip_address, "mono"),
-            cell(a.username), cell(a.attempts), cell(a.risk, null, "high")
+            cell(a.username), cell(a.attempts), cell(a.risk, null, "high"), cell(a.source || "web", "muted")
         ]);
 
         fillTable("logins-body", "logins-empty", logins, l => [
             cell(l.timestamp, "muted"), cell(l.username), cell(l.ip_address, "mono"),
-            cell(l.status, null, BADGE[l.status])
+            cell(l.status, null, BADGE[l.status]), cell(l.source || "web", "muted")
         ]);
 
         fillTable("blocked-body", "blocked-empty", blocked, b => {
