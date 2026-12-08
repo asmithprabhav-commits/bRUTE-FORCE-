@@ -26,7 +26,10 @@ app.config.update(
 db.initialize_database()
 
 # admin password bhi plain me compare nahi karenge
-ADMIN_HASH = generate_password_hash(config.ADMIN_PASSWORD)
+ADMIN_HASH = generate_password_hash(config.ADMIN_PASSWORD) if config.ADMIN_ENABLED else None
+# Pages the admin sign-in may send you back to. Anything else (e.g. "//evil.com", or "/\evil.com",
+# which browsers treat as another site) goes to the dashboard: no open redirect.
+SAFE_NEXT = {"/dashboard"}
 LOCAL_IPS = {"127.0.0.1", "::1"}
 
 
@@ -131,8 +134,8 @@ def admin_login():
         return redirect(url_for("dashboard"))
 
     next_url = request.values.get("next", "")
-    if not next_url.startswith("/") or next_url.startswith("//"):
-        next_url = url_for("dashboard")   # bahar ki site pe redirect na ho
+    if next_url not in SAFE_NEXT:
+        next_url = url_for("dashboard")   # bahar ki site pe redirect na ho (allowlist only)
 
     error = None
     if request.method == "POST":
@@ -148,6 +151,10 @@ def admin_login():
             db.record_login(label, ip, "BLOCKED")
             error = "Too many failed attempts. Please try again later."
             return render_template("admin_login.html", error=error, next=next_url), 429
+
+        if not config.ADMIN_ENABLED:
+            error = "The Admin Panel is disabled. Set BFD_ADMIN_PASSWORD and restart the app."
+            return render_template("admin_login.html", error=error, next=next_url), 503
 
         if username == config.ADMIN_USERNAME and check_password_hash(ADMIN_HASH, password):
             db.record_login(label, ip, "SUCCESS")
@@ -249,9 +256,6 @@ def not_found(e):
 if __name__ == "__main__":
     log.info("Starting on http://%s:%d  (threshold=%d in %ds, block=%dmin)",
              config.HOST, config.PORT, config.THRESHOLD, config.TIME_WINDOW, config.BLOCK_MINUTES)
-    # admin password website pe kahin nahi dikhta, sirf yahan terminal me (default use ho raha ho tab)
-    if config.USING_DEFAULT_ADMIN:
-        # random per start (nothing hard-coded in the public repo); printed only here, never on the website
-        print(f"\n  Admin Panel login for this run:  {config.ADMIN_USERNAME} / {config.ADMIN_PASSWORD}\n"
-              "  (set BFD_ADMIN_PASSWORD to choose a fixed password)\n", flush=True)
+    if not config.ADMIN_ENABLED:
+        log.warning("Admin Panel disabled: set BFD_ADMIN_PASSWORD (and optionally BFD_ADMIN_USER) to enable it")
     app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)

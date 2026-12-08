@@ -38,9 +38,9 @@ Every alert is stored, logged (optionally as JSON lines for a SIEM) and can be p
 - **Webhook alert notifications** (Slack, Discord, ntfy or your own endpoint). They're sent in the background, so a slow or broken webhook never delays a login, and the webhook URL is never written to logs.
 - **Structured logging:** human-readable text or JSON lines (`BFD_LOG_FORMAT=json`) with fields such as `event`, `ip`, `user`, `failed`, `source`.
 - **Protected admin dashboard:** live stats, a 30-minute activity chart, blocked IPs with one-click **Unblock**, alerts with their source (web, app or ssh) and recent logins. It refreshes every 3 seconds.
-- **Real authentication:** salted password hashes (Werkzeug), session cookies set `HttpOnly` and `SameSite=Lax`, a safe redirect after sign-in, and no hard-coded admin password (a random one is generated per start unless you set your own).
+- **Real authentication:** salted password hashes (Werkzeug), session cookies set `HttpOnly` and `SameSite=Lax`, and **no default admin credentials** (the Admin Panel is disabled until you set a password). After sign-in, redirects only go to an allowlisted page.
 - **JSON API and CSV export** of alerts.
-- **Tested:** 34 automated tests. CI on Python 3.10, 3.11 and 3.12 also runs a lint, a dependency vulnerability scan, CodeQL code scanning and a Docker build with a smoke test.
+- **Tested:** 36 automated tests. CI on Python 3.10, 3.11 and 3.12 also runs a lint, a dependency vulnerability scan, CodeQL code scanning and a Docker build with a smoke test.
 
 ---
 
@@ -82,10 +82,11 @@ flowchart LR
 git clone https://github.com/asmithprabhav-commits/bRUTE-FORCE-.git
 cd bRUTE-FORCE-/monitor
 pip install -r requirements.txt
+export BFD_ADMIN_PASSWORD='choose-a-strong-password'   # Windows: set BFD_ADMIN_PASSWORD=...
 python app.py
 ```
 
-The terminal prints the Admin Panel login for this run (a random password, unless you set `BFD_ADMIN_PASSWORD`). Then open:
+There are no default admin credentials. The Admin Panel stays disabled until `BFD_ADMIN_PASSWORD` is set (username `admin-panel`, or `BFD_ADMIN_USER`). The Login Lab works either way. Then open:
 
 | Page | URL | Access |
 |---|---|---|
@@ -98,7 +99,7 @@ Login Lab demo accounts: `admin` / `Admin@123` and `analyst` / `Analyst@123`. Th
 
 ### Try an attack
 
-1. Open **Menu → Admin Panel** and sign in with the login printed in the terminal.
+1. Open **Menu → Admin Panel** and sign in as `admin-panel` with your `BFD_ADMIN_PASSWORD`.
 2. In another tab, open the **Login Lab** and enter a wrong password **5 times within 60 seconds**.
 3. The 5th attempt is detected and your IP is **blocked for 5 minutes** (HTTP 429, even with the right password).
 4. The alert appears on the dashboard. Click **Unblock** to restore access.
@@ -153,7 +154,7 @@ Settings come from environment variables (see [`.env.example`](.env.example)):
 | `BFD_WINDOW` | `60` | Time window in seconds |
 | `BFD_BLOCK_MINUTES` | `5` | How long an attacking IP is blocked |
 | `BFD_ADMIN_USER` | `admin-panel` | Dashboard admin username |
-| `BFD_ADMIN_PASSWORD` | random per start | Dashboard admin password |
+| `BFD_ADMIN_PASSWORD` | not set (Admin Panel disabled) | Dashboard admin password; required to use the Admin Panel |
 | `BFD_SECRET_KEY` | random per start | Session signing key (set it to keep sessions across restarts) |
 | `BFD_WEBHOOK_URL` | empty (off) | Webhook for alert notifications |
 | `BFD_WEBHOOK_TIMEOUT` | `5` | Webhook timeout in seconds |
@@ -195,9 +196,9 @@ cd monitor
 python -m unittest discover -s tests -v
 ```
 
-**34 tests**, run with a temporary database and log:
+**36 tests**, run with a temporary database and log:
 
-- `test_app.py` (18): pages and admin access, login success and failure, hashing, detection at the threshold, blocking, per-IP isolation, unblocking, one alert per attack, stats and CSV.
+- `test_app.py` (20): pages and admin access, the open-redirect allowlist, the Admin Panel disabled without a password, login success and failure, hashing, detection at the threshold, blocking, per-IP isolation, unblocking, one alert per attack, stats and CSV.
 - `test_monitoring.py` (16):
   - parsers (app; SSH classic and ISO timestamps; IPv6; year rollover; junk lines and invalid IPs ignored);
   - event-time replay (a burst alerts once; spread-out failures don't);
@@ -205,16 +206,16 @@ python -m unittest discover -s tests -v
   - live follow across log rotation;
   - webhook payload, disabled or invalid URLs, an unreachable webhook (no crash, URL not logged), and one notification per attack;
   - JSON log format;
-  - no hard-coded admin password.
+  - no default admin password.
 
-Latest local run: `Ran 34 tests ... OK` on Python 3.12 (Windows). On Windows the rotation test uses truncate-in-place; Linux CI exercises rename-based rotation.
+Latest local run: `Ran 36 tests ... OK` on Python 3.12 (Windows). On Windows the rotation test uses truncate-in-place; Linux CI exercises rename-based rotation.
 
 ---
 
 ## Security considerations
 
 - **Authorized use only.** Monitor and test only systems you own or are allowed to monitor.
-- **Secrets stay out of code:** no hard-coded admin password, random session key by default, and the webhook URL is never logged.
+- **Secrets stay out of code:** no default admin credentials, a random session key by default, and passwords and the webhook URL are never logged or printed.
 - **Low-information login responses** and a `Retry-After` header on blocks.
 - **The admin panel is protected by the same detector,** and local console access is never locked out, so the operator can always unblock.
 - **Run behind HTTPS** (a reverse proxy) in any real deployment. Set `BFD_TRUST_PROXY=1` only when that proxy is yours, otherwise clients could spoof `X-Forwarded-For`.

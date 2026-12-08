@@ -13,6 +13,7 @@ os.environ["BFD_DATABASE"] = os.path.join(TMP, "test.db")
 os.environ["BFD_LOG_FILE"] = os.path.join(TMP, "test.log")
 os.environ["BFD_THRESHOLD"] = "5"
 os.environ["BFD_WINDOW"] = "60"
+os.environ.setdefault("BFD_ADMIN_PASSWORD", "test-only-admin-password")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: E402
@@ -61,6 +62,25 @@ class BruteForceTests(unittest.TestCase):
         self.assertEqual(res.status_code, 401)
         self.assertEqual(self.client.get("/dashboard").status_code, 302)
         self.assertEqual(db.get_login_attempts()[0]["status"], "FAILED")
+
+    def test_no_open_redirect_after_admin_login(self):
+        # "/\evil.com" passes a naive startswith("/") check but browsers treat it as //evil.com
+        for target in ("/\\evil.example", "//evil.example", "https://evil.example", "/dashboard"):
+            self.client.post("/admin/logout")
+            res = self.client.post("/admin/login", data={"username": config.ADMIN_USERNAME,
+                                                         "password": config.ADMIN_PASSWORD, "next": target})
+            self.assertEqual(res.status_code, 302, target)
+            self.assertEqual(res.headers["Location"], "/dashboard", target)
+
+    def test_admin_panel_disabled_without_password(self):
+        old = config.ADMIN_ENABLED
+        config.ADMIN_ENABLED = False
+        try:
+            res = self.client.post("/admin/login", data={"username": "x", "password": "y"})
+            self.assertEqual(res.status_code, 503)
+            self.assertIn("BFD_ADMIN_PASSWORD", res.get_data(as_text=True))
+        finally:
+            config.ADMIN_ENABLED = old
 
     def test_unknown_page_404(self):
         self.assertEqual(self.client.get("/nope").status_code, 404)

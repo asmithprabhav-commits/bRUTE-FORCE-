@@ -20,10 +20,9 @@ TRUST_PROXY = os.getenv("BFD_TRUST_PROXY", "0") == "1"
 
 # dashboard ka admin account (Login Lab wale demo users se alag)
 ADMIN_USERNAME = os.getenv("BFD_ADMIN_USER", "admin-panel")
-# No password is hard-coded: if BFD_ADMIN_PASSWORD is not set, a random one is generated
-# on every start and printed once in the terminal (never shown on the website).
-USING_DEFAULT_ADMIN = not os.getenv("BFD_ADMIN_PASSWORD")
-ADMIN_PASSWORD = os.getenv("BFD_ADMIN_PASSWORD") or secrets.token_urlsafe(12)
+# No default credentials: the Admin Panel stays disabled until BFD_ADMIN_PASSWORD is set.
+ADMIN_PASSWORD = os.getenv("BFD_ADMIN_PASSWORD") or None
+ADMIN_ENABLED = ADMIN_PASSWORD is not None
 
 # session cookie sign karne ke liye. set nahi kiya to har start pe naya random key
 SECRET_KEY = os.getenv("BFD_SECRET_KEY") or secrets.token_hex(32)

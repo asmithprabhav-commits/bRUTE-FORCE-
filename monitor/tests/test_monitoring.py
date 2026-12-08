@@ -18,6 +18,7 @@ os.environ.setdefault("BFD_DATABASE", os.path.join(TMP, "test.db"))
 os.environ.setdefault("BFD_LOG_FILE", os.path.join(TMP, "test.log"))
 os.environ.setdefault("BFD_THRESHOLD", "5")
 os.environ.setdefault("BFD_WINDOW", "60")
+os.environ.setdefault("BFD_ADMIN_PASSWORD", "test-only-admin-password")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: E402
@@ -220,8 +221,8 @@ class AdminPasswordTests(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.py"),
                   encoding="utf-8") as f:
             self.assertNotIn("prabhav", f.read())
-        if config.USING_DEFAULT_ADMIN:
-            self.assertGreaterEqual(len(config.ADMIN_PASSWORD), 16)
+        self.assertNotIn("token_urlsafe", open(os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "config.py"), encoding="utf-8").read())  # no generated default either
 
 
 if __name__ == "__main__":

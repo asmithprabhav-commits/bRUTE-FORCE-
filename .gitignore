@@ -7,6 +7,7 @@ venv/
 # runtime data
 *.db
 *.log
+!monitor/sample_logs/*.log
 
 # local config and editor files
 .env
