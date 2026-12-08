@@ -7,3 +7,8 @@ venv/
 # runtime data
 *.db
 *.log
+
+# local config and editor files
+.env
+.vscode/
+.idea/

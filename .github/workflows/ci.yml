@@ -1,0 +1,55 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -r monitor/requirements.txt -r requirements-dev.txt
+      - run: ruff check monitor
+      - name: Tests
+        working-directory: monitor
+        run: python -m unittest discover -s tests -v
+      - name: Replay the sample logs
+        working-directory: monitor
+        env:
+          BFD_DATABASE: /tmp/ci.db
+          BFD_LOG_FILE: /tmp/ci.log
+        run: |
+          python ingest.py --file sample_logs/app.log --format app
+          python ingest.py --file sample_logs/ssh_auth.log --format ssh
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - name: Dependency vulnerability scan
+        run: pip-audit -r monitor/requirements.txt
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t bruteforce-monitor .
+      - name: Smoke test the container
+        run: |
+          docker run -d --name bfm -p 5000:5000 -e BFD_ADMIN_PASSWORD=ci-only-password bruteforce-monitor
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:5000/ >/dev/null && break; sleep 1; done
+          curl -fs http://127.0.0.1:5000/ >/dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/api/stats)" = "401"
+          docker logs bfm
