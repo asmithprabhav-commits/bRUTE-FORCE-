@@ -15,9 +15,9 @@ os.environ["BFD_THRESHOLD"] = "5"
 os.environ["BFD_WINDOW"] = "60"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config            # noqa: E402
-import database as db    # noqa: E402
-from app import app      # noqa: E402
+import config  # noqa: E402
+import database as db  # noqa: E402
+from app import app  # noqa: E402
 
 
 class BruteForceTests(unittest.TestCase):
@@ -95,7 +95,7 @@ class BruteForceTests(unittest.TestCase):
         self.assertNotEqual(stored, config.DEMO_USERS["admin"])
 
     def test_attack_detected_at_threshold(self):
-        for i in range(config.THRESHOLD - 1):
+        for _ in range(config.THRESHOLD - 1):
             self.assertEqual(self.login("admin", "wrong").status_code, 401)
         res = self.login("admin", "wrong")
         self.assertEqual(res.status_code, 429)
