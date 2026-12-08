@@ -48,7 +48,8 @@ def initialize_database():
                 timestamp TEXT NOT NULL,
                 username TEXT NOT NULL,
                 ip_address TEXT NOT NULL,
-                status TEXT NOT NULL);       -- SUCCESS / FAILED / BLOCKED
+                status TEXT NOT NULL,        -- SUCCESS / FAILED / BLOCKED
+                source TEXT NOT NULL DEFAULT 'web');   -- web / app log / ssh log
 
             CREATE TABLE IF NOT EXISTS alerts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,7 +57,8 @@ def initialize_database():
                 username TEXT NOT NULL,
                 ip_address TEXT NOT NULL,
                 attempts INTEGER NOT NULL,
-                risk TEXT NOT NULL);
+                risk TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'web');
 
             CREATE TABLE IF NOT EXISTS blocked_ips (
                 ip_address TEXT PRIMARY KEY,
@@ -67,6 +69,12 @@ def initialize_database():
             -- detection query har login pe chalti h, index se fast rahegi
             CREATE INDEX IF NOT EXISTS idx_attempts_ip_time ON login_attempts (ip_address, timestamp);
         ''')
+
+        # migrate databases created before the `source` column existed
+        for table in ("login_attempts", "alerts"):
+            cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if "source" not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN source TEXT NOT NULL DEFAULT 'web'")
 
         # demo users ka sirf hash save karo
         for username, password in config.DEMO_USERS.items():
@@ -84,15 +92,19 @@ def get_password_hash(username):
 
 # ---------- login attempts ----------
 
-def record_login(username, ip_address, status):
-    query("INSERT INTO login_attempts (timestamp, username, ip_address, status) VALUES (?, ?, ?, ?)",
-          (now_str(), username, ip_address, status), commit=True)
+def record_login(username, ip_address, status, at=None, source="web"):
+    """`at` is the event time (ingested logs keep their own timestamps); default: now."""
+    query("INSERT INTO login_attempts (timestamp, username, ip_address, status, source) VALUES (?, ?, ?, ?, ?)",
+          (fmt(at) if at else now_str(), username, ip_address, status, source), commit=True)
 
 
-def count_failed_since(ip_address, since):
-    row = query("SELECT COUNT(*) AS n FROM login_attempts WHERE ip_address = ? AND status = 'FAILED' AND timestamp >= ?",
-                (ip_address, since), one=True)
-    return row["n"]
+def count_failed_since(ip_address, since, until=None):
+    sql = "SELECT COUNT(*) AS n FROM login_attempts WHERE ip_address = ? AND status = 'FAILED' AND timestamp >= ?"
+    params = [ip_address, since]
+    if until:
+        sql += " AND timestamp <= ?"
+        params.append(until)
+    return query(sql, params, one=True)["n"]
 
 
 def get_login_attempts(limit=100):
@@ -106,9 +118,13 @@ def last_alert_time(ip_address):
     return row["t"]
 
 
-def create_alert(username, ip_address, attempts, risk="HIGH"):
-    query("INSERT INTO alerts (timestamp, username, ip_address, attempts, risk) VALUES (?, ?, ?, ?, ?)",
-          (now_str(), username, ip_address, attempts, risk), commit=True)
+def create_alert(username, ip_address, attempts, risk="HIGH", at=None, source="web"):
+    """Insert an alert and return it as a dict (used for notifications)."""
+    ts = fmt(at) if at else now_str()
+    alert_id = query("INSERT INTO alerts (timestamp, username, ip_address, attempts, risk, source) VALUES (?, ?, ?, ?, ?, ?)",
+                     (ts, username, ip_address, attempts, risk, source), commit=True)
+    return {"id": alert_id, "timestamp": ts, "username": username, "ip_address": ip_address,
+            "attempts": attempts, "risk": risk, "source": source}
 
 
 def get_alerts(limit=100):

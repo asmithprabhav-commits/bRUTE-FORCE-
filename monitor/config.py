@@ -19,9 +19,10 @@ DEBUG = os.getenv("BFD_DEBUG", "0") == "1"
 TRUST_PROXY = os.getenv("BFD_TRUST_PROXY", "0") == "1"
 
 # dashboard ka admin account (Login Lab wale demo users se alag)
-ADMIN_USERNAME = os.getenv("BFD_ADMIN_USER", "asmi")
-ADMIN_PASSWORD = os.getenv("BFD_ADMIN_PASSWORD", "prabhav")
-USING_DEFAULT_ADMIN = "BFD_ADMIN_PASSWORD" not in os.environ
+ADMIN_USERNAME = os.getenv("BFD_ADMIN_USER", "admin-panel")
+# No default credentials: the Admin Panel stays disabled until BFD_ADMIN_PASSWORD is set.
+ADMIN_PASSWORD = os.getenv("BFD_ADMIN_PASSWORD") or None
+ADMIN_ENABLED = ADMIN_PASSWORD is not None
 
 # session cookie sign karne ke liye. set nahi kiya to har start pe naya random key
 SECRET_KEY = os.getenv("BFD_SECRET_KEY") or secrets.token_hex(32)
@@ -31,3 +32,12 @@ DEMO_USERS = {
     "admin": "Admin@123",
     "analyst": "Analyst@123",
 }
+
+# ---------- alert notifications ----------
+# Any webhook that accepts a JSON POST: Slack/Discord incoming webhooks, ntfy, or your own endpoint.
+WEBHOOK_URL = os.getenv("BFD_WEBHOOK_URL", "")
+WEBHOOK_TIMEOUT = float(os.getenv("BFD_WEBHOOK_TIMEOUT", 5))
+
+# ---------- structured logging ----------
+LOG_FORMAT = os.getenv("BFD_LOG_FORMAT", "text").lower()   # "text" or "json" (one JSON object per line)
+LOG_LEVEL = os.getenv("BFD_LOG_LEVEL", "INFO").upper()

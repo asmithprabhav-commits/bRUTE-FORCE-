@@ -5,20 +5,16 @@ import logging
 from datetime import datetime
 from functools import wraps
 
-from flask import (Flask, Response, jsonify, redirect, render_template, request,
-                   session, url_for)
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
 import database as db
 from detector import check_bruteforce
+from logging_setup import setup_logging
 
-# ---------- logging: console + security.log file dono me ----------
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-7s  %(name)s  %(message)s",
-    handlers=[logging.StreamHandler(), logging.FileHandler(config.LOG_FILE, encoding="utf-8")],
-)
+# ---------- logging: console + security.log file dono me (text or JSON, see BFD_LOG_FORMAT) ----------
+setup_logging()
 log = logging.getLogger("app")
 
 app = Flask(__name__)
@@ -30,7 +26,10 @@ app.config.update(
 db.initialize_database()
 
 # admin password bhi plain me compare nahi karenge
-ADMIN_HASH = generate_password_hash(config.ADMIN_PASSWORD)
+ADMIN_HASH = generate_password_hash(config.ADMIN_PASSWORD) if config.ADMIN_ENABLED else None
+# Pages the admin sign-in may send you back to. Anything else (e.g. "//evil.com", or "/\evil.com",
+# which browsers treat as another site) goes to the dashboard: no open redirect.
+SAFE_NEXT = {"/dashboard"}
 LOCAL_IPS = {"127.0.0.1", "::1"}
 
 
@@ -105,7 +104,8 @@ def login():
     block = db.get_active_block(ip)
     if block:
         db.record_login(username, ip, "BLOCKED")
-        log.info("Blocked request ip=%s user=%s", ip, username)
+        log.info("Blocked request ip=%s user=%s", ip, username,
+                 extra={"event": "login", "status": "BLOCKED", "ip": ip, "user": username})
         return blocked_response(block["blocked_until"])
 
     # 2. password ko hash se match karo
@@ -113,7 +113,8 @@ def login():
     success = pw_hash is not None and check_password_hash(pw_hash, password)
     status = "SUCCESS" if success else "FAILED"
     db.record_login(username, ip, status)
-    log.info("Login %s ip=%s user=%s", status, ip, username)
+    log.info("Login %s ip=%s user=%s", status, ip, username,
+             extra={"event": "login", "status": status, "ip": ip, "user": username})
 
     if success:
         return jsonify({"status": "SUCCESS", "message": MESSAGES["SUCCESS"]}), 200
@@ -133,8 +134,8 @@ def admin_login():
         return redirect(url_for("dashboard"))
 
     next_url = request.values.get("next", "")
-    if not next_url.startswith("/") or next_url.startswith("//"):
-        next_url = url_for("dashboard")   # bahar ki site pe redirect na ho
+    if next_url not in SAFE_NEXT:
+        next_url = url_for("dashboard")   # bahar ki site pe redirect na ho (allowlist only)
 
     error = None
     if request.method == "POST":
@@ -151,15 +152,20 @@ def admin_login():
             error = "Too many failed attempts. Please try again later."
             return render_template("admin_login.html", error=error, next=next_url), 429
 
+        if not config.ADMIN_ENABLED:
+            error = "The Admin Panel is disabled. Set BFD_ADMIN_PASSWORD and restart the app."
+            return render_template("admin_login.html", error=error, next=next_url), 503
+
         if username == config.ADMIN_USERNAME and check_password_hash(ADMIN_HASH, password):
             db.record_login(label, ip, "SUCCESS")
-            log.info("Admin login SUCCESS ip=%s", ip)
+            log.info("Admin login SUCCESS ip=%s", ip, extra={"event": "admin_login", "status": "SUCCESS", "ip": ip})
             session.clear()
             session["admin"] = username
             return redirect(next_url)
 
         db.record_login(label, ip, "FAILED")
-        log.warning("Admin login FAILED ip=%s user=%s", ip, username)
+        log.warning("Admin login FAILED ip=%s user=%s", ip, username,
+                    extra={"event": "admin_login", "status": "FAILED", "ip": ip, "user": username})
         check_bruteforce(label, ip)
         error = "Invalid username or password."
 
@@ -222,7 +228,7 @@ def api_unblock():
     if not ip:
         return jsonify({"error": "ip_address is required"}), 400
     db.unblock_ip(ip)
-    log.info("IP unblocked by %s ip=%s", session["admin"], ip)
+    log.info("IP unblocked by %s ip=%s", session["admin"], ip, extra={"event": "ip_unblocked", "ip": ip})
     return jsonify({"unblocked": ip})
 
 
@@ -250,8 +256,6 @@ def not_found(e):
 if __name__ == "__main__":
     log.info("Starting on http://%s:%d  (threshold=%d in %ds, block=%dmin)",
              config.HOST, config.PORT, config.THRESHOLD, config.TIME_WINDOW, config.BLOCK_MINUTES)
-    # admin password website pe kahin nahi dikhta, sirf yahan terminal me (default use ho raha ho tab)
-    if config.USING_DEFAULT_ADMIN:
-        log.warning("Default admin login in use -> %s / %s  (set BFD_ADMIN_PASSWORD to change)",
-                    config.ADMIN_USERNAME, config.ADMIN_PASSWORD)
+    if not config.ADMIN_ENABLED:
+        log.warning("Admin Panel disabled: set BFD_ADMIN_PASSWORD (and optionally BFD_ADMIN_USER) to enable it")
     app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)

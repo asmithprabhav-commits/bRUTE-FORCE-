@@ -1,0 +1,7 @@
+.git
+.github
+docs
+**/__pycache__
+**/*.db
+**/*.log
+!monitor/sample_logs/*.log
